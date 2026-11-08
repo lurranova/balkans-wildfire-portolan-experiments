@@ -1,0 +1,21 @@
+source:
+  remote_url_template: "https://data.source.coop/portolan-mirrors/firms-catalog/detections/year={year}/detections.parquet"
+  current_year: 2026
+
+regions:
+  montenegro:
+    iso: "MNE"
+    bbox:
+      xmin: 18.43
+      ymin: 41.85
+      xmax: 20.35
+      ymax: 43.56
+    border_buffer_meters: 5000.0
+
+  balkans:
+    iso_list: ["MNE", "ALB", "BIH", "SRB", "HRV", "MKD", "KOS"]
+    bbox:
+      xmin: 13.0
+      ymin: 39.5
+      xmax: 23.5
+      ymax: 46.5

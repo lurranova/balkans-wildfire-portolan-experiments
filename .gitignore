@@ -1,0 +1,23 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+*.env
+
+# Analytical & Parquet Data (Keep raw data local / S3)
+data/raw/
+data/processed/
+*.parquet
+*.pmtiles
+
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# DuckDB local state
+*.duckdb
+*.duckdb.tmp
