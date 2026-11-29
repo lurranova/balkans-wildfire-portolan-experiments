@@ -71,7 +71,22 @@ balkans-wildfire-portolan-experiments/
 ```
 
 ## Live Web Viewer
-A standalone, zero-backend interactive web map is available in web/index.html. It uses MapLibre GL to visualize regional thermal anomalies styled dynamically by **Fire Radiative Power (MW)**.
+A standalone, zero-backend interactive web map is available in `web/index.html`. It uses MapLibre GL to visualize regional thermal anomalies styled dynamically by **Fire Radiative Power (MW)**.
+
+### Local Development Server
+
+The map relies on HTTP Range requests (RFC 7233) to load PMTiles and GeoParquet data. Python's built-in `http.server` does not support Range headers, so a thin dev server is bundled at `scripts/serve.py`.
+
+```bash
+# Create and activate a virtual environment (recommended)
+python3 -m venv .venv
+source .venv/bin/activate
+
+# No extra dependencies needed — the server uses only the stdlib.
+python3 scripts/serve.py
+```
+
+The server starts on `http://localhost:8090` and serves the repo root. Opening it in a browser redirects `http://localhost:8090/` to `/web/`, which loads the map.
 
 ## Provenance, Citations & Acknowledgements
 - **Thermal Anomaly Data**: NASA FIRMS (Fire Information for Resource Management System), part of NASA Earth Science Data Systems (ESDS). MODIS (Terra/Aqua) and VIIRS (Suomi NPP, NOAA-20, NOAA-21).
