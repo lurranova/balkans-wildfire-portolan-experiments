@@ -23,13 +23,24 @@ def load_config():
         return yaml.safe_load(f)
 
 
-def url_exists(url: str) -> bool:
-    req = urllib.request.Request(url, method="HEAD")
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status == 200
-    except Exception:
-        return False
+def url_exists(url: str, retries: int = 3) -> bool:
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(
+            url,
+            method="HEAD",
+            headers={"User-Agent": "LurraNova-Portolan-Sync/1.0"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.status == 200
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+            print(f"[!] HEAD {url} returned HTTP {e.code} (attempt {attempt}/{retries})")
+        except Exception as e:
+            print(f"[!] HEAD {url} error: {e} (attempt {attempt}/{retries})")
+        time.sleep(2 * attempt)
+    return False
 
 
 def sync_year(con, year: int, bbox: dict, region_name: str, force: bool = False) -> str:
