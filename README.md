@@ -57,13 +57,44 @@ python reproduce_benchmark.py
 
 >Try your own region: Open reproduce_benchmark.py and modify the BBOX coordinates to test spatial pushdown performance on Portugal, California, Greece, or any other area.
 
+## Data v2 — Expanded BBOX & Spatial Enrichment
+
+The reproduction benchmark above uses a tight rectangular envelope. For the **production dataset** the fetch bounding box is deliberately padded ~20 km on all sides (`config/bounds.yaml` → `regions.montenegro.bbox` = `[18.15, 41.65, 20.65, 43.75]`) so the *organic* country outline plus its cross-border buffer are fully contained and the rendered map has **no artificial rectangular edges**.
+
+The three-stage pipeline is:
+
+```text
+01_sync_firms.py  ->  02_spatial_enrich.py  ->  03_build_web_artifacts.py
+```
+
+```bash
+python pipeline/01_sync_firms.py --force      # re-sync all years 2000-2026 (idempotent, dedup'd)
+python pipeline/02_spatial_enrich.py          # boundaries + 5 km buffer + enrichment
+python pipeline/03_build_web_artifacts.py     # stats JSON + PMTiles
+```
+
+**`02_spatial_enrich.py`** fetches official boundary geometries from the **OSM Overpass API** (cached under `data/boundaries/`, refresh with `--refresh-boundaries`) and asserts ADM0, **25 municipalities** (`opštine`, including Zeta, Tuzi, Gusinje, Petnjica) and **5 national parks** (Durmitor, Biogradska gora, Lovćen, Skadarsko jezero, Prokletije). It builds an organic **5 km buffer** around ADM0 in metric CRS **EPSG:32634** and tags every detection with:
+
+| Column | Meaning |
+|:---|:---|
+| `in_montenegro` | inside the ADM0 polygon |
+| `in_buffer_5km` | outside ADM0 but inside the 5 km cross-border buffer |
+| `municipality` | matched municipality (nearest fallback for OSM slivers) when `in_montenegro` |
+| `national_park` | matched national park, if inside one |
+
+Detections are clipped to `in_montenegro OR in_buffer_5km`. Outputs: `data/processed/firms_montenegro_2000_2026_enriched.parquet` and a topology-simplified web overlay `data/processed/mne_admin_layers.geojson` (< 400 KB, `layer_type` ∈ `country_border` / `buffer_5km` / `municipality` / `national_park`).
+
+**`03_build_web_artifacts.py`** reads the enriched parquet and emits `timeline_stats.json` (primary statistics restricted to `in_montenegro = true`, plus `buffer_detections`), `admin_stats.json` (municipality & national-park breakdowns) and lossless `firms_mne_alltime.pmtiles` carrying the enrichment properties.
+
 ## Repository Structure
 ```text
 balkans-wildfire-portolan-experiments/
 ├── config/
 │   └── bounds.yaml                # Regional bounding boxes and sync parameters
 ├── pipeline/
-│   └── 01_sync_firms.py           # Incremental Cloud-Native extractor via DuckDB HTTPFS
+│   ├── 01_sync_firms.py           # Incremental Cloud-Native extractor via DuckDB HTTPFS
+│   ├── 02_spatial_enrich.py       # Data v2: OSM boundaries + organic 5 km buffer + enrichment
+│   └── 03_build_web_artifacts.py  # timeline_stats.json, admin_stats.json, PMTiles tiles
 ├── web/
 │   └── index.html                 # Standalone MapLibre GL viewer
 ├── requirements.txt

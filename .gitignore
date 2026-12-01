@@ -9,6 +9,7 @@ env/
 # Analytical & Parquet Data (Keep raw data local / S3)
 data/raw/
 data/processed/
+data/boundaries/
 *.parquet
 *.pmtiles
 

@@ -5,11 +5,13 @@ source:
 regions:
   montenegro:
     iso: "MNE"
+    # Data v2: ~20 km padding on all sides around MNE so the organic
+    # ADM0 + 5 km border buffer is fully contained (no rectangular clipping).
     bbox:
-      xmin: 18.43
-      ymin: 41.85
-      xmax: 20.35
-      ymax: 43.56
+      xmin: 18.15
+      ymin: 41.65
+      xmax: 20.65
+      ymax: 43.75
     border_buffer_meters: 5000.0
 
   balkans:
