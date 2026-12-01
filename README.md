@@ -86,15 +86,71 @@ Detections are clipped to `in_montenegro OR in_buffer_5km`. Outputs: `data/proce
 
 **`03_build_web_artifacts.py`** reads the enriched parquet and emits `timeline_stats.json` (primary statistics restricted to `in_montenegro = true`, plus `buffer_detections`), `admin_stats.json` (municipality & national-park breakdowns) and lossless `firms_mne_alltime.pmtiles` carrying the enrichment properties.
 
+## Publishing & Automated Refresh
+
+### `04_publish_r2.py` — Cloudflare R2 publisher
+
+Uploads the five built artifacts from `data/processed/` to an S3-compatible Cloudflare R2 bucket. Configuration comes from the environment (all read at runtime):
+
+| Variable | Required | Default | Notes |
+|:---|:---:|:---|:---|
+| `R2_ENDPOINT_URL` | yes | — | `https://<account_id>.r2.cloudflarestorage.com` |
+| `R2_ACCESS_KEY_ID` | yes | — | R2 API token access key |
+| `R2_SECRET_ACCESS_KEY` | yes | — | R2 API token secret |
+| `R2_BUCKET` | no | `lurranova-geo-data` | target bucket |
+| `R2_PREFIX` | no | `wildfires` | key prefix |
+
+Objects are written to `<R2_PREFIX>/<filename>`:
+
+| Artifact | Content-Type | Cache-Control |
+|:---|:---|:---|
+| `firms_mne_alltime.pmtiles` | `application/octet-stream` | `public, max-age=3600` |
+| `timeline_stats.json` | `application/json` | `public, max-age=1800` |
+| `admin_stats.json` | `application/json` | `public, max-age=1800` |
+| `mne_admin_layers.geojson` | `application/geo+json` | `public, max-age=86400` |
+| `firms_montenegro_2000_2026_enriched.parquet` | `application/vnd.apache.parquet` | `public, max-age=3600` |
+
+```bash
+python pipeline/04_publish_r2.py --dry-run   # validate the 5 files + print keys/headers, no credentials needed
+python pipeline/04_publish_r2.py             # upload (smart-skips unchanged artifacts)
+python pipeline/04_publish_r2.py --force     # upload everything unconditionally
+```
+
+`timeline_stats.json` and `firms_mne_alltime.pmtiles` carry a `sha256` custom-metadata hash; on quiet days (no new detections) their content is byte-identical and the upload is skipped. The script exits non-zero if any of the five artifacts is missing or empty.
+
+### GitHub Actions: 6-hourly refresh → R2
+
+`.github/workflows/sync-and-publish-r2.yml` runs the full pipeline every **6 hours** (`0 */6 * * *`), aligned with Portolan's hourly catalog updates and the daily satellite passes over Montenegro, then publishes to R2. It can also be triggered manually (**Actions → Sync FIRMS & Publish to R2 → Run workflow**) with two inputs:
+
+- `refresh_boundaries` (default `false`) — re-download OSM boundaries from Overpass instead of using the cached set.
+- `force_publish` (default `false`) — pass `--force` to upload even unchanged artifacts.
+
+The job caches `tippecanoe` (compiled from [`felt/tippecanoe`](https://github.com/felt/tippecanoe), so later runs skip compilation), the OSM boundaries in `data/boundaries/`, and the immutable historical FIRMS extracts in `data/raw/` (only the active current year + `live.parquet` are re-fetched each run).
+
+**Required GitHub Repository Secrets** (Settings → Secrets and variables → Actions):
+
+| Secret | Required |
+|:---|:---:|
+| `R2_ENDPOINT_URL` | yes |
+| `R2_ACCESS_KEY_ID` | yes |
+| `R2_SECRET_ACCESS_KEY` | yes |
+| `R2_BUCKET` | optional (defaults to `lurranova-geo-data`) |
+
+An optional repository **variable** `R2_PREFIX` overrides the default `wildfires` prefix.
+
 ## Repository Structure
 ```text
 balkans-wildfire-portolan-experiments/
+├── .github/
+│   └── workflows/
+│       └── sync-and-publish-r2.yml # 6-hourly FIRMS refresh + R2 publish
 ├── config/
 │   └── bounds.yaml                # Regional bounding boxes and sync parameters
 ├── pipeline/
 │   ├── 01_sync_firms.py           # Incremental Cloud-Native extractor via DuckDB HTTPFS
 │   ├── 02_spatial_enrich.py       # Data v2: OSM boundaries + organic 5 km buffer + enrichment
-│   └── 03_build_web_artifacts.py  # timeline_stats.json, admin_stats.json, PMTiles tiles
+│   ├── 03_build_web_artifacts.py  # timeline_stats.json, admin_stats.json, PMTiles tiles
+│   └── 04_publish_r2.py           # Upload artifacts to Cloudflare R2
 ├── web/
 │   └── index.html                 # Standalone MapLibre GL viewer
 ├── requirements.txt

@@ -1,0 +1,123 @@
+name: Sync FIRMS & Publish to R2
+
+on:
+  schedule:
+    # Every 6 hours - aligned with Portolan's hourly catalog compaction and the
+    # daily MODIS/VIIRS satellite passes over Montenegro.
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      refresh_boundaries:
+        description: "Re-download OSM boundary geometries from Overpass"
+        type: boolean
+        default: false
+      force_publish:
+        description: "Force R2 upload even when artifacts are unchanged"
+        type: boolean
+        default: false
+
+# Never run two refreshes at once.
+concurrency:
+  group: sync-and-publish-r2
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TIPPECANOE_CACHE_KEY: tippecanoe-ubuntu-latest-felt-main
+  BOUNDARIES_CACHE_KEY: osm-boundaries-ubuntu-v1
+
+jobs:
+  sync-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Make /usr/local/bin writable for cached tippecanoe
+        run: sudo chown -R "$(id -u)":"$(id -g)" /usr/local/bin
+
+      - name: Cache tippecanoe binaries
+        id: tippecanoe-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/bin/tippecanoe*
+          key: ${{ env.TIPPECANOE_CACHE_KEY }}
+
+      - name: Build tippecanoe (felt/tippecanoe)
+        if: steps.tippecanoe-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 https://github.com/felt/tippecanoe.git "$RUNNER_TEMP/tippecanoe"
+          make -C "$RUNNER_TEMP/tippecanoe" -j"$(nproc)"
+          sudo make -C "$RUNNER_TEMP/tippecanoe" install
+
+      - name: Verify tippecanoe
+        run: tippecanoe --version
+
+      # OSM boundaries rarely change; cache them so CI never depends on a live
+      # Overpass call. Skipped when the run explicitly refreshes boundaries.
+      - name: Cache OSM boundary geometries
+        if: ${{ inputs.refresh_boundaries != true }}
+        uses: actions/cache@v4
+        with:
+          path: data/boundaries
+          key: ${{ env.BOUNDARIES_CACHE_KEY }}
+          restore-keys: |
+            osm-boundaries-ubuntu-
+
+      # Historical years (2000..2025) are immutable and cached by 01_sync_firms.py;
+      # cache them so only the active current year + live.parquet are re-fetched.
+      - name: Cache historical FIRMS raw extracts
+        uses: actions/cache@v4
+        with:
+          path: data/raw
+          key: firms-raw-ubuntu-v1
+          restore-keys: |
+            firms-raw-ubuntu-
+
+      - name: 01 - Sync FIRMS detections
+        run: python pipeline/01_sync_firms.py
+
+      - name: 02 - Spatial enrichment
+        env:
+          REFRESH_BOUNDARIES: ${{ inputs.refresh_boundaries }}
+        run: |
+          if [ "$REFRESH_BOUNDARIES" = "true" ]; then
+            echo "::notice::Refreshing OSM boundaries from Overpass"
+            python pipeline/02_spatial_enrich.py --refresh-boundaries
+          else
+            python pipeline/02_spatial_enrich.py
+          fi
+
+      - name: 03 - Build web artifacts
+        run: python pipeline/03_build_web_artifacts.py
+
+      - name: 04 - Publish artifacts to Cloudflare R2
+        env:
+          FORCE_PUBLISH: ${{ inputs.force_publish }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PREFIX: ${{ vars.R2_PREFIX }}
+        run: |
+          if [ "$FORCE_PUBLISH" = "true" ]; then
+            echo "::notice::Forcing R2 upload (--force)"
+            python pipeline/04_publish_r2.py --force
+          else
+            python pipeline/04_publish_r2.py
+          fi
