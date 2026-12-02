@@ -8,7 +8,9 @@ Generates static Cloud-Native web artifacts from the spatially enriched
 
   1. timeline_stats.json  monthly/yearly metrics (primary stats restricted to
                           ``in_montenegro = true``; ``buffer_detections`` counts
-                          the 5 km cross-border buffer band)
+                          the 5 km cross-border buffer band) plus the top-level
+                          observability markers ``generated_at_utc`` and
+                          ``latest_detection_date``
   2. admin_stats.json     breakdowns by municipality and national park
   3. firms_mne_alltime.pmtiles  vector tiles carrying year/month/frp plus the
                           Data v2 enrichment properties (lossless tippecanoe:
@@ -58,10 +60,18 @@ def build_timeline_stats(con, input_parquet: str, output_json: str):
         ORDER BY acq_year
     """).fetchall()
 
+    # Newest acquisition date in the dataset, rendered YYYY-MM-DD regardless of
+    # whether the enriched parquet stores acq_date as DATE or VARCHAR.
+    latest_detection_date = con.sql(f"""
+        SELECT strftime(CAST(MAX(acq_date) AS DATE), '%Y-%m-%d')
+        FROM '{input_parquet}'
+    """).fetchall()[0][0]
+
     payload = {
         "region": "montenegro",
         "scope": "in_montenegro=true (official); buffer_detections = 5 km cross-border band",
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "latest_detection_date": latest_detection_date,
         "years_summary": [
             {
                 "year": r[0],

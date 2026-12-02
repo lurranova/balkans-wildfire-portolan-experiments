@@ -84,7 +84,7 @@ python pipeline/03_build_web_artifacts.py     # stats JSON + PMTiles
 
 Detections are clipped to `in_montenegro OR in_buffer_5km`. Outputs: `data/processed/firms_montenegro_2000_2026_enriched.parquet` and a topology-simplified web overlay `data/processed/mne_admin_layers.geojson` (< 400 KB, `layer_type` ∈ `country_border` / `buffer_5km` / `municipality` / `national_park`).
 
-**`03_build_web_artifacts.py`** reads the enriched parquet and emits `timeline_stats.json` (primary statistics restricted to `in_montenegro = true`, plus `buffer_detections`), `admin_stats.json` (municipality & national-park breakdowns) and lossless `firms_mne_alltime.pmtiles` carrying the enrichment properties.
+**`03_build_web_artifacts.py`** reads the enriched parquet and emits `timeline_stats.json` (primary statistics restricted to `in_montenegro = true`, plus `buffer_detections`, and the top-level freshness markers `generated_at_utc` / `latest_detection_date`), `admin_stats.json` (municipality & national-park breakdowns) and lossless `firms_mne_alltime.pmtiles` carrying the enrichment properties.
 
 ## Publishing & Automated Refresh
 
@@ -117,6 +117,8 @@ python pipeline/04_publish_r2.py --force     # upload everything unconditionally
 ```
 
 `timeline_stats.json` and `firms_mne_alltime.pmtiles` carry a `sha256` custom-metadata hash; on quiet days (no new detections) their content is byte-identical and the upload is skipped. The script exits non-zero if any of the five artifacts is missing or empty.
+
+Each run also prints a Markdown summary table comparing the previously deployed and current `timeline_stats.json` — total in-Montenegro detections, 5 km buffer detections, active-year detections, and `latest_detection_date` — with per-artifact upload status; under CI the same table is appended to the GitHub Actions step summary (`$GITHUB_STEP_SUMMARY`).
 
 ### GitHub Actions: 6-hourly refresh → R2
 
